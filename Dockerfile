@@ -10,5 +10,4 @@ COPY --from=builder /app/dist ./dist
 COPY server ./server
 ENV DATA_DIR=/app/data PORT=3000
 EXPOSE 3000
-VOLUME ["/app/data"]
 CMD ["node","server/index.mjs"]
