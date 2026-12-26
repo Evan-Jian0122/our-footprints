@@ -22,6 +22,10 @@ CREATE TABLE IF NOT EXISTS photos(id TEXT PRIMARY KEY,trip_id TEXT NOT NULL REFE
 CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY,trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,kind TEXT NOT NULL,body TEXT NOT NULL,author TEXT NOT NULL,created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS login_attempts(id TEXT PRIMARY KEY,count INTEGER NOT NULL,expires INTEGER NOT NULL);
 `);
+// Non-destructive migration: retain all existing trips and photos; old 0/0 placeholders are unpinned.
+if(!db.prepare("PRAGMA table_info(trips)").all().some(c=>c.name==="has_location")){
+ db.exec("ALTER TABLE trips ADD COLUMN has_location INTEGER NOT NULL DEFAULT 1; UPDATE trips SET has_location=0 WHERE lat=0 AND lon=0;");
+}
 const sign=x=>createHmac('sha256',secret+'\0'+password).update(x).digest('base64url');
 const same=(a,b)=>{const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&timingSafeEqual(x,y)};
 const cookie=secure?'__Host-footprints':'footprints';
@@ -81,9 +85,9 @@ const server=createServer(async(req,res)=>{
    if(action==='save'){
     const title=str(p.title,100),country=str(p.country,100),city=str(p.city,100),date=str(p.date,30),lat=Number(p.lat),lon=Number(p.lon),kind=p.kind==='wish'?'wish':'trip',id=str(p.id,80)||randomUUID();
     if(!title||!country||!city||!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!validId(id))return json(res,400,{error:'Invalid location or date'});
-    const old=one('SELECT updated FROM trips WHERE id=?',id),v=[title,city,country,date,lat,lon,str(p.story,20000),str(p.participants,500),kind,Date.now()];
-    if(old){if(Number(p.updated)!==old.updated)return json(res,409,{error:'Another member edited this trip. Refresh first.'});run('UPDATE trips SET title=?,city=?,country=?,date=?,lat=?,lon=?,story=?,participants=?,kind=?,updated=? WHERE id=?',...v,id)}
-    else run('INSERT INTO trips(title,city,country,date,lat,lon,story,participants,kind,updated,id,author) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',...v,id,u.displayName);
+    const hasLocation=p.has_location===-1?-1:p.has_location===0?0:p.has_location===1?1:(lat!==0||lon!==0?1:0);const old=one('SELECT updated FROM trips WHERE id=?',id),v=[title,city,country,date,hasLocation===1?lat:0,hasLocation===1?lon:0,hasLocation,str(p.story,20000),str(p.participants,500),kind,Date.now()];
+    if(old){if(Number(p.updated)!==old.updated)return json(res,409,{error:'Another member edited this trip. Refresh first.'});run('UPDATE trips SET title=?,city=?,country=?,date=?,lat=?,lon=?,has_location=?,story=?,participants=?,kind=?,updated=? WHERE id=?',...v,id)}
+    else run('INSERT INTO trips(title,city,country,date,lat,lon,has_location,story,participants,kind,updated,id,author) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',...v,id,u.displayName);
     return json(res,200,{id});
    }
    if(action==='message'){const id=str(p.tripId,80),msg=str(p.body,10000);if(!msg||!one('SELECT id FROM trips WHERE id=?',id))return json(res,400,{error:'Missing trip or message'});run('INSERT INTO messages VALUES (?,?,?,?,?,?)',randomUUID(),id,p.kind==='story'?'story':'comment',msg,u.displayName,Date.now());return json(res,200,{ok:true})}
