@@ -20,6 +20,9 @@ test('private journal: access, shared edits, photos, restart persistence',async(
  const b=await login('Bob','fake-test-password');assert.equal(b.status,200);const cb=b.headers.get('set-cookie').split(';')[0];
  const saved=await write(ca,{action:'save',title:'Test trip',country:'China',city:'Hangzhou',date:'2026-12-26',lat:30.27,lon:120.15,kind:'trip',story:'Test'});
  assert.equal(saved.status,200);const {id}=await saved.json();
+ const noPin=await write(ca,{action:'save',title:'Unpinned trip',country:'Switzerland',city:'Other city',date:'2026-12-25',lat:0,lon:0,has_location:0,kind:'trip'});
+ assert.equal(noPin.status,200);const unpinned=(await noPin.json()).id;
+ const list=await (await req('/api/journal',{headers:{cookie:cb}})).json();assert.equal(list.trips.find(x=>x.id===unpinned).has_location,0);assert.equal(list.trips.find(x=>x.id===id).has_location,1);
  const j=await req('/api/journal',{headers:{cookie:cb}});const data=await j.json();assert.equal(data.trips[0].id,id);
  assert.equal((await write(cb,{action:'message',tripId:id,body:'Hello',kind:'comment'})).status,200);
  const f=new FormData();f.set('tripId',id);f.set('file',new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR9sAAAAASUVORK5CYII=','base64')],{type:'image/png'}),'test.png');
