@@ -40,6 +40,25 @@ const validId=id=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id);
 const types={'image/jpeg':b=>b[0]===255&&b[1]===216,'image/png':b=>b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])),'image/webp':b=>b.subarray(0,4).toString()==='RIFF'&&b.subarray(8,12).toString()==='WEBP','image/gif':b=>['GIF87a','GIF89a'].includes(b.subarray(0,6).toString())};
 async function body(req,max){const arr=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>max){const e=Error('Request too large');e.status=413;throw e}arr.push(chunk)}return Buffer.concat(arr)}
 function parseJson(b){try{return JSON.parse(b)}catch{const e=Error('Invalid JSON');e.status=400;throw e}}
+// Authenticated, bounded city lookup; sends only a public place name and ISO country code.
+const geoCache=new Map();let geoMinute=0,geoCount=0;
+async function searchPlaces(url,res){
+ const q=str(url.searchParams.get('q'),100),cc=(url.searchParams.get('country')||'').trim().toUpperCase(),lang=url.searchParams.get('lang')==='zh'?'zh':'en';
+ if(q.length<2||!/^[A-Z]{2}$/.test(cc))return json(res,400,{error:'Choose a country and enter at least two characters'});
+ const key=JSON.stringify([cc,lang,q.toLowerCase()]),cached=geoCache.get(key),now=Date.now();
+ if(cached&&cached.expires>now)return json(res,200,{results:cached.results});
+ const minute=Math.floor(now/60000);if(geoMinute!==minute){geoMinute=minute;geoCount=0}if(++geoCount>60)return json(res,429,{error:'Location search is busy'});
+ const endpoint=new URL('https://geocoding-api.open-meteo.com/v1/search');
+ endpoint.search=new URLSearchParams({name:q,countryCode:cc,language:lang,count:'12',format:'json'}).toString();
+ try{
+  const r=await fetch(endpoint,{signal:AbortSignal.timeout(8000),headers:{Accept:'application/json'}});
+  if(!r.ok)throw Error('Geo lookup failed');
+  const body=await r.json();
+  const results=(Array.isArray(body.results)?body.results:[]).filter(x=>x.country_code===cc&&typeof x.name==='string'&&Number.isFinite(x.latitude)&&Number.isFinite(x.longitude)&&Math.abs(x.latitude)<=90&&Math.abs(x.longitude)<=180).slice(0,12).map(x=>({id:String(x.id),name:x.name,region:[x.admin2,x.admin1].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).join(' · '),lat:x.latitude,lon:x.longitude}));
+  if(geoCache.size>=256)geoCache.delete(geoCache.keys().next().value);geoCache.set(key,{results,expires:now+3600000});
+  return json(res,200,{results});
+ }catch{return json(res,503,{error:'Location search temporarily unavailable'})}
+}
 const one=(q,...args)=>db.prepare(q).get(...args),all=(q,...args)=>db.prepare(q).all(...args),run=(q,...args)=>db.prepare(q).run(...args);
 
 const server=createServer(async(req,res)=>{
@@ -63,6 +82,7 @@ const server=createServer(async(req,res)=>{
    return json(res,200,{ok:true},{'Set-Cookie':session(name)});
   }
   const u=user(req);if(!u)return json(res,401,{error:'Sign in required'});
+  if(path==='/api/geocode'&&req.method==='GET')return await searchPlaces(url,res);
   if(path==='/api/journal'&&req.method==='GET'){
    run('INSERT INTO members(id,name,seen) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,seen=excluded.seen',u.userId,u.displayName,Date.now());
    return json(res,200,{trips:all('SELECT * FROM trips ORDER BY date DESC,updated DESC'),photos:all('SELECT id,trip_id,name,author,created FROM photos ORDER BY created DESC'),messages:all('SELECT * FROM messages ORDER BY created ASC'),members:all('SELECT name,seen FROM members ORDER BY seen DESC'),user:{name:u.displayName}})
