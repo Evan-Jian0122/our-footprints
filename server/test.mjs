@@ -1,14 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomInt} from 'node:crypto';
 test('private journal: access, shared edits, photos, restart persistence',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'fp-test-')),port=randomInt(35000,45000),origin='http://127.0.0.1:'+port;
+ const mock=join(dir,'mock-geocode.mjs');await writeFile(mock,`const original=globalThis.fetch;globalThis.fetch=async(url,options)=>{if(String(url).startsWith('https://geocoding-api.open-meteo.com/v1/search')){const q=new URL(url);if(q.searchParams.get('countryCode')!=='CH')return new Response('{}',{status:400});return Response.json({results:[{id:1,name:'Geneva',country_code:'CH',admin1:'Geneva',latitude:46.2,longitude:6.15},{id:2,name:'Geneva',country_code:'US',latitude:42.8,longitude:-76.9}]})}return original(url,options)};`);
  let child;
- const start=async()=>{child=spawn(process.execPath,['server/index.mjs'],{env:{...process.env,PORT:String(port),HOST:'127.0.0.1',PUBLIC_ORIGIN:origin,DATA_DIR:dir,FOOTPRINTS_PASSWORD:'fake-test-password',FOOTPRINTS_SESSION_KEY:'test-key-only-not-for-production-123456789'}});await new Promise((resolve,reject)=>{child.stdout.on('data',d=>{if(d.toString().includes('listening'))resolve()});child.once('exit',c=>reject(Error('server exit '+c)));child.once('error',reject)});};
+ const start=async()=>{child=spawn(process.execPath,['--import',mock,'server/index.mjs'],{env:{...process.env,PORT:String(port),HOST:'127.0.0.1',PUBLIC_ORIGIN:origin,DATA_DIR:dir,FOOTPRINTS_PASSWORD:'fake-test-password',FOOTPRINTS_SESSION_KEY:'test-key-only-not-for-production-123456789'}});await new Promise((resolve,reject)=>{child.stdout.on('data',d=>{if(d.toString().includes('listening'))resolve()});child.once('exit',c=>reject(Error('server exit '+c)));child.once('error',reject)});};
  const stop=async()=>{if(child&&child.exitCode===null){const p=new Promise(r=>child.once('exit',r));child.kill();await p}};
  const req=(path,options={})=>fetch(origin+path,options);
  const login=async(name,password)=>req('/api/access',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({name,password})});
@@ -18,6 +19,9 @@ test('private journal: access, shared edits, photos, restart persistence',async(
  assert.equal((await login('tester','wrong')).status,401);
  const a=await login('Alice','fake-test-password');assert.equal(a.status,200);const ca=a.headers.get('set-cookie').split(';')[0];
  const b=await login('Bob','fake-test-password');assert.equal(b.status,200);const cb=b.headers.get('set-cookie').split(';')[0];
+ assert.equal((await req('/api/geocode?q=Geneva&country=CH')).status,401);
+ const geo=await req('/api/geocode?q=Geneva&country=CH&lang=en',{headers:{cookie:ca}});assert.equal(geo.status,200);const matches=(await geo.json()).results;assert.equal(matches.length,1);assert.equal(matches[0].name,'Geneva');assert.equal(matches[0].lat,46.2);
+ assert.equal((await req('/api/geocode?q=Geneva&country=xx-invalid',{headers:{cookie:ca}})).status,400);
  const saved=await write(ca,{action:'save',title:'Test trip',country:'China',city:'Hangzhou',date:'2026-12-26',lat:30.27,lon:120.15,kind:'trip',story:'Test'});
  assert.equal(saved.status,200);const {id}=await saved.json();
  const noPin=await write(ca,{action:'save',title:'Unpinned trip',country:'Switzerland',city:'Other city',date:'2026-12-25',lat:0,lon:0,has_location:0,kind:'trip'});
