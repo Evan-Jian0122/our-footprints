@@ -104,7 +104,7 @@ const server=createServer(async(req,res)=>{
    const p=parseJson(await body(req,100000));const action=p.action;
    if(action==='save'){
     const title=str(p.title,100),country=str(p.country,100),city=str(p.city,100),date=str(p.date,30),lat=Number(p.lat),lon=Number(p.lon),kind=p.kind==='wish'?'wish':'trip',id=str(p.id,80)||randomUUID();
-    if(!title||!country||!city||!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!validId(id))return json(res,400,{error:'Invalid location or date'});
+    if(!title||!country||!city||!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180||((kind==='trip'||date!=='')&&!/^\d{4}-\d{2}-\d{2}$/.test(date))||!validId(id))return json(res,400,{error:'Invalid location or date'});
     const hasLocation=p.has_location===-1?-1:p.has_location===0?0:p.has_location===1?1:(lat!==0||lon!==0?1:0);const old=one('SELECT updated FROM trips WHERE id=?',id),v=[title,city,country,date,hasLocation===1?lat:0,hasLocation===1?lon:0,hasLocation,str(p.story,20000),str(p.participants,500),kind,Date.now()];
     if(old){if(Number(p.updated)!==old.updated)return json(res,409,{error:'Another member edited this trip. Refresh first.'});run('UPDATE trips SET title=?,city=?,country=?,date=?,lat=?,lon=?,has_location=?,story=?,participants=?,kind=?,updated=? WHERE id=?',...v,id)}
     else run('INSERT INTO trips(title,city,country,date,lat,lon,has_location,story,participants,kind,updated,id,author) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',...v,id,u.displayName);
