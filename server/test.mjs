@@ -24,6 +24,9 @@ test('private journal: access, shared edits, photos, restart persistence',async(
  assert.equal((await req('/api/geocode?q=Geneva&country=xx-invalid',{headers:{cookie:ca}})).status,400);
  const saved=await write(ca,{action:'save',title:'Test trip',country:'China',city:'Hangzhou',date:'2026-12-26',lat:30.27,lon:120.15,kind:'trip',story:'Test'});
  assert.equal(saved.status,200);const {id}=await saved.json();
+ const wish=await write(ca,{action:'save',title:'Future trip',country:'Switzerland',city:'Geneva',lat:46.2,lon:6.15,kind:'wish',has_location:1});assert.equal(wish.status,200);const wishId=(await wish.json()).id;
+ const invalidTrip=await write(ca,{action:'save',title:'No date',country:'Switzerland',city:'Geneva',lat:46.2,lon:6.15,kind:'trip',has_location:1});assert.equal(invalidTrip.status,400);
+ const wishData=await (await req('/api/journal',{headers:{cookie:cb}})).json();assert.equal(wishData.trips.find(x=>x.id===wishId).date,'');
  const noPin=await write(ca,{action:'save',title:'Unpinned trip',country:'Switzerland',city:'Other city',date:'2026-12-25',lat:0,lon:0,has_location:0,kind:'trip'});
  assert.equal(noPin.status,200);const unpinned=(await noPin.json()).id;
  const list=await (await req('/api/journal',{headers:{cookie:cb}})).json();assert.equal(list.trips.find(x=>x.id===unpinned).has_location,0);assert.equal(list.trips.find(x=>x.id===id).has_location,1);
