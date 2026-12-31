@@ -22,6 +22,10 @@ test('private journal: access, shared edits, photos, restart persistence',async(
  assert.equal((await req('/api/geocode?q=Geneva&country=CH')).status,401);
  const geo=await req('/api/geocode?q=Geneva&country=CH&lang=en',{headers:{cookie:ca}});assert.equal(geo.status,200);const matches=(await geo.json()).results;assert.equal(matches.length,1);assert.equal(matches[0].name,'Geneva');assert.equal(matches[0].lat,46.2);
  assert.equal((await req('/api/geocode?q=Geneva&country=xx-invalid',{headers:{cookie:ca}})).status,400);
+ for(const q of ['景德镇','景德镇市','江西景德镇','中国江西省景德镇市','jingdezhen']){
+  const resp=await req('/api/geocode?'+new URLSearchParams({q,country:'CN',lang:'zh'}),{headers:{cookie:ca}});assert.equal(resp.status,200);const items=(await resp.json()).results;assert.equal(items[0].name,'景德镇');assert.equal(items[0].region,'江西');assert.ok(Math.abs(items[0].lat-29.29256)<.001);
+ }
+ const county=await req('/api/geocode?'+new URLSearchParams({q:'江西景德镇浮梁县',country:'CN',lang:'zh'}),{headers:{cookie:ca}});assert.equal(county.status,200);assert.equal((await county.json()).results[0].name,'浮梁');
  const saved=await write(ca,{action:'save',title:'Test trip',country:'China',city:'Hangzhou',date:'2026-12-26',lat:30.27,lon:120.15,kind:'trip',story:'Test'});
  assert.equal(saved.status,200);const {id}=await saved.json();
  const wish=await write(ca,{action:'save',title:'Future trip',country:'Switzerland',city:'Geneva',lat:46.2,lon:6.15,kind:'wish',has_location:1});assert.equal(wish.status,200);const wishId=(await wish.json()).id;
