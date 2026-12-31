@@ -1,4 +1,5 @@
 import {createServer} from 'node:http';
+import {searchChinaPlaces} from './china-places.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {createHmac,randomUUID,timingSafeEqual} from 'node:crypto';
 import {mkdirSync,readFileSync,writeFileSync,existsSync,unlinkSync,statSync} from 'node:fs';
@@ -45,6 +46,8 @@ const geoCache=new Map();let geoMinute=0,geoCount=0;
 async function searchPlaces(url,res){
  const q=str(url.searchParams.get('q'),100),cc=(url.searchParams.get('country')||'').trim().toUpperCase(),lang=url.searchParams.get('lang')==='zh'?'zh':'en';
  if(q.length<2||!/^[A-Z]{2}$/.test(cc))return json(res,400,{error:'Choose a country and enter at least two characters'});
+ const local=cc==='CN'?searchChinaPlaces(q,lang):[];
+ if(local.length)return json(res,200,{results:local});
  const key=JSON.stringify([cc,lang,q.toLowerCase()]),cached=geoCache.get(key),now=Date.now();
  if(cached&&cached.expires>now)return json(res,200,{results:cached.results});
  const minute=Math.floor(now/60000);if(geoMinute!==minute){geoMinute=minute;geoCount=0}if(++geoCount>60)return json(res,429,{error:'Location search is busy'});
